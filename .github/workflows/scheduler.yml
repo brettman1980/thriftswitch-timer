@@ -1,0 +1,33 @@
+# Wakes the ThriftSwitch server and runs the scheduled Chat prompts that are
+# due (docs/scheduled-tasks.md). Render's free plan sleeps when idle and takes
+# about a minute to wake, hence the long connect timeout and one retry.
+name: Scheduled tasks timer
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: scheduler-tick
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run what is due
+        env:
+          SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
+        run: |
+          if [ -z "$SCHEDULER_SECRET" ]; then
+            echo "::notice::SCHEDULER_SECRET is not set in this repository's secrets; nothing to do."
+            exit 0
+          fi
+          curl --silent --show-error --fail-with-body \
+            --connect-timeout 90 --max-time 150 \
+            --retry 1 --retry-delay 30 --retry-all-errors \
+            -X POST \
+            -H "X-Scheduler-Secret: $SCHEDULER_SECRET" \
+            -H "Content-Type: application/json" \
+            --data '{}' \
+            https://counterweight.onrender.com/api/scheduler/tick
